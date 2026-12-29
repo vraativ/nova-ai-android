@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -58,19 +60,27 @@ fun SettingsScreen(
     prefs: NovaPreferences,
     micGranted: Boolean,
     overlayGranted: Boolean,
+    batteryIgnored: Boolean,
     accessibilitySupported: Boolean,
     accessibilityEnabled: Boolean,
     mcpRunning: Boolean,
     mcpEndpoint: String,
     mcpLastRequest: String,
+    onTestApiKey: (String, (Boolean, String) -> Unit) -> Unit,
     onRequestMic: () -> Unit,
     onRequestOverlay: () -> Unit,
+    onRequestBatteryExemption: () -> Unit,
+    onOpenAppInfo: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onToggleMcp: () -> Unit
 ) {
     val context = LocalContext.current
     var apiKey by remember { mutableStateOf(prefs.getApiKey()) }
     var showKey by remember { mutableStateOf(false) }
+    var keyTestMsg by remember { mutableStateOf("") }
+    var keyTestOk by remember { mutableStateOf(false) }
+    var keyTesting by remember { mutableStateOf(false) }
+
     var selectedModel by remember { mutableStateOf(prefs.getModel()) }
     var selectedVoice by remember { mutableStateOf(prefs.getVoiceName()) }
     var selectedLang by remember { mutableStateOf(prefs.getLanguageMode()) }
@@ -85,19 +95,20 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Settings & Bridges",
+            text = "Settings & Setup Wizard",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = NovaColors.TextPrimary
         )
 
-        // Gemini Live Config Card
+        // Gemini Live Config Card with Live Key Test
         SettingsCard("Gemini Live Audio (v1beta)") {
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = {
                     apiKey = it
                     prefs.setApiKey(it)
+                    keyTestMsg = ""
                 },
                 label = { Text("Gemini API Key (stored privately on device)") },
                 singleLine = true,
@@ -110,15 +121,46 @@ fun SettingsScreen(
                     unfocusedTextColor = NovaColors.TextPrimary
                 )
             )
-            Text(
-                text = if (showKey) "Hide key" else "Show key",
-                fontSize = 12.sp,
-                color = companion.accentColor,
-                modifier = Modifier.clickable { showKey = !showKey }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (showKey) "Hide key" else "Show key",
+                    fontSize = 12.sp,
+                    color = companion.accentColor,
+                    modifier = Modifier.clickable { showKey = !showKey }
+                )
+                OutlinedButton(
+                    enabled = !keyTesting,
+                    onClick = {
+                        keyTesting = true
+                        keyTestMsg = "Testing key…"
+                        onTestApiKey(apiKey) { ok, msg ->
+                            keyTestOk = ok
+                            keyTestMsg = msg
+                            keyTesting = false
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, companion.accentColor)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = companion.accentColor)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (keyTesting) "Testing…" else "Test API Key", fontSize = 12.sp, color = companion.accentColor)
+                }
+            }
+            if (keyTestMsg.isNotEmpty()) {
+                Text(
+                    text = keyTestMsg,
+                    fontSize = 12.sp,
+                    color = if (keyTestOk) NovaColors.Emerald else NovaColors.Rose
+                )
+            }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            Text("Model", fontSize = 12.sp, color = NovaColors.TextSecondary)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Model (auto-fallback on HTTP 429)", fontSize = 12.sp, color = NovaColors.TextSecondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NovaPreferences.AVAILABLE_MODELS.forEach { m ->
                     FilterChip(
@@ -136,7 +178,6 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
             Text("Voice (default: Fola)", fontSize = 12.sp, color = NovaColors.TextSecondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NovaPreferences.AVAILABLE_VOICES.forEach { v ->
@@ -155,7 +196,6 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
             Text("Language Mode", fontSize = 12.sp, color = NovaColors.TextSecondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NovaPreferences.AVAILABLE_LANGUAGES.forEach { l ->
@@ -171,12 +211,42 @@ fun SettingsScreen(
             }
         }
 
-        // Permissions Card
+        // Complete Permissions Setup Wizard Card
         SettingsCard("Permissions (${BuildConfig.FLAVOR_LABEL})") {
-            PermissionRow("Microphone (Live Voice)", micGranted, "Grant", onRequestMic)
-            PermissionRow("Display Over Other Apps (Floating Orb)", overlayGranted, "Open", onRequestOverlay)
+            PermissionRow("Microphone (Voice + Live)", micGranted, "Grant", onRequestMic)
+            PermissionRow("Display Over Other Apps (Orb)", overlayGranted, "Allow", onRequestOverlay)
+            PermissionRow("Unrestricted Battery (Background)", batteryIgnored, "Allow", onRequestBatteryExemption)
             if (accessibilitySupported) {
                 PermissionRow("Accessibility (Screen Control)", accessibilityEnabled, "Enable", onOpenAccessibility)
+                if (!accessibilityEnabled) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = NovaColors.Amber.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, NovaColors.Amber.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Restricted setting फ़िक्स (Android 13–16 / Infinix / Tecno):",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NovaColors.Amber
+                            )
+                            Text(
+                                text = "1) पहले 'Open App Info' दबाओ → ऊपर दाएँ ⋮ → 'Allow restricted settings' ऑन करो।\n2) फिर वापस Accessibility → Downloaded apps → Nova AI ON करो।\n3) अगर ⋮ ना दिखे तो Play Store से SAI installer या PC से `adb install -r` से इंस्टॉल करो।",
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                color = NovaColors.TextPrimary
+                            )
+                            OutlinedButton(
+                                onClick = onOpenAppInfo,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, NovaColors.Amber)
+                            ) {
+                                Text("Open App Info (Unlock ⋮)", fontSize = 12.sp, color = NovaColors.Amber)
+                            }
+                        }
+                    }
+                }
             } else {
                 Text(
                     text = "VoiceLite build has zero Accessibility/SMS/NotificationListener permissions for clean Play Protect compatibility.",
@@ -194,10 +264,7 @@ fun SettingsScreen(
                 color = if (mcpRunning) NovaColors.Emerald else NovaColors.TextSecondary
             )
             Text(text = mcpLastRequest, fontSize = 11.sp, color = NovaColors.TextSecondary)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "Token: ${mcpToken.take(12)}••••••••",
                     fontSize = 12.sp,
@@ -240,16 +307,8 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
         color = NovaColors.Surface,
         border = BorderStroke(1.dp, NovaColors.SurfaceStroke)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NovaColors.TextPrimary
-            )
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = NovaColors.TextPrimary)
             content()
         }
     }
@@ -265,15 +324,12 @@ private fun PermissionRow(label: String, granted: Boolean, actionText: String, o
         Text(text = label, fontSize = 13.sp, color = NovaColors.TextPrimary, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(8.dp))
         if (granted) {
-            StatusPill("Granted", NovaColors.Emerald)
+            StatusPill("Granted ✓", NovaColors.Emerald)
         } else {
             Button(
                 onClick = onClick,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = NovaColors.SurfaceRaised,
-                    contentColor = NovaColors.Cyan
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = NovaColors.SurfaceRaised, contentColor = NovaColors.Cyan)
             ) {
                 Text(actionText, fontSize = 12.sp)
             }

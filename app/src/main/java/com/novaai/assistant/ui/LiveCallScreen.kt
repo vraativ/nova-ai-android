@@ -2,6 +2,7 @@ package com.novaai.assistant.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,25 +11,32 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -43,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,18 +74,33 @@ fun LiveCallScreen(
     pendingSafety: PendingSafetyAction?,
     onStartLive: () -> Unit,
     onStopLive: () -> Unit,
+    onQuickMic: () -> Unit,
     onToggleMute: () -> Unit,
     onInterrupt: () -> Unit,
+    onClearChat: () -> Unit,
     onSendPrompt: (String) -> Unit,
     onConfirmSafety: () -> Unit,
     onDismissSafety: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val isLive = voiceState == VoiceState.CONNECTING ||
         voiceState == VoiceState.LISTENING ||
         voiceState == VoiceState.THINKING ||
         voiceState == VoiceState.SPEAKING
+
+    val quickChips = remember {
+        listOf(
+            "Torch jalao",
+            "Battery",
+            "YouTube kholo",
+            "Show numbers",
+            "Read screen",
+            "Scroll down",
+            "Time kya hai"
+        )
+    }
 
     LaunchedEffect(messages.size, liveModelCaption, liveUserCaption) {
         if (messages.isNotEmpty()) {
@@ -91,7 +116,10 @@ fun LiveCallScreen(
             text = { Text(pendingSafety.reason, color = NovaColors.TextSecondary) },
             confirmButton = {
                 Button(
-                    onClick = onConfirmSafety,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onConfirmSafety()
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = NovaColors.Rose)
                 ) {
                     Text("Confirm Tap", color = NovaColors.TextPrimary)
@@ -109,7 +137,8 @@ fun LiveCallScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(NovaColors.Void)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -118,35 +147,38 @@ fun LiveCallScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Live Voice • ${companion.name}",
+                text = "Live • ${companion.name}",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = NovaColors.TextPrimary
             )
-            StatusPill(
-                label = voiceState.label,
-                color = when (voiceState) {
-                    VoiceState.SPEAKING -> companion.accentColor
-                    VoiceState.LISTENING -> NovaColors.Emerald
-                    VoiceState.THINKING -> NovaColors.Violet
-                    VoiceState.ERROR -> NovaColors.Rose
-                    else -> NovaColors.TextSecondary
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(
+                    label = voiceState.label,
+                    color = when (voiceState) {
+                        VoiceState.SPEAKING -> companion.accentColor
+                        VoiceState.LISTENING -> NovaColors.Emerald
+                        VoiceState.THINKING -> NovaColors.Violet
+                        VoiceState.ERROR -> NovaColors.Rose
+                        else -> NovaColors.TextSecondary
+                    }
+                )
+                IconButton(onClick = onClearChat) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear chat", tint = NovaColors.TextSecondary)
                 }
-            )
+            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
         OrbVisualizer(
             companion = companion,
             voiceState = voiceState,
             amplitude = amplitude,
-            size = 184.dp
+            size = 166.dp
         )
         Text(text = statusText, fontSize = 12.sp, color = NovaColors.TextSecondary)
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Rolling live captions bar
         if (liveUserCaption.isNotEmpty() || liveModelCaption.isNotEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -154,7 +186,7 @@ fun LiveCallScreen(
                 color = NovaColors.SurfaceRaised,
                 border = BorderStroke(1.dp, companion.accentColor.copy(alpha = 0.4f))
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp)) {
                     if (liveUserCaption.isNotEmpty()) {
                         Text("You: $liveUserCaption", fontSize = 12.sp, color = NovaColors.TextPrimary)
                     }
@@ -163,10 +195,10 @@ fun LiveCallScreen(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // Conversation history list
+        // Conversation list
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -188,7 +220,7 @@ fun LiveCallScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = when {
-                            isSystem -> NovaColors.SurfaceRaised.copy(alpha = 0.7f)
+                            isSystem -> NovaColors.SurfaceRaised.copy(alpha = 0.72f)
                             isUser -> companion.secondaryColor.copy(alpha = 0.30f)
                             else -> NovaColors.Surface
                         },
@@ -208,18 +240,46 @@ fun LiveCallScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Call action buttons
+        // Quick command chips
         Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            quickChips.forEach { chip ->
+                AssistChip(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSendPrompt(chip)
+                    },
+                    label = { Text(chip, fontSize = 11.sp) },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = NovaColors.Surface,
+                        labelColor = NovaColors.TextPrimary
+                    ),
+                    border = BorderStroke(1.dp, NovaColors.SurfaceStroke)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Voice action row
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilledIconButton(
-                onClick = onToggleMute,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleMute()
+                },
                 enabled = isLive,
                 shape = CircleShape,
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = if (muted) NovaColors.Amber else NovaColors.SurfaceRaised,
                     contentColor = if (muted) NovaColors.Void else NovaColors.TextPrimary
@@ -229,9 +289,12 @@ fun LiveCallScreen(
             }
 
             FilledIconButton(
-                onClick = { if (isLive) onStopLive() else onStartLive() },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (isLive) onStopLive() else onStartLive()
+                },
                 shape = CircleShape,
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(60.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = if (isLive) NovaColors.Rose else companion.accentColor,
                     contentColor = if (isLive) NovaColors.TextPrimary else NovaColors.Void
@@ -239,28 +302,45 @@ fun LiveCallScreen(
             ) {
                 Icon(
                     if (isLive) Icons.Rounded.CallEnd else Icons.Rounded.Mic,
-                    contentDescription = if (isLive) "End Call" else "Start Call",
-                    modifier = Modifier.size(28.dp)
+                    contentDescription = if (isLive) "End Call" else "Start Gemini Live",
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
             FilledIconButton(
-                onClick = onInterrupt,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onQuickMic()
+                },
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = NovaColors.Emerald.copy(alpha = 0.22f),
+                    contentColor = NovaColors.Emerald
+                )
+            ) {
+                Icon(Icons.Rounded.RecordVoiceOver, contentDescription = "Quick Mic (Offline/Hybrid)")
+            }
+
+            FilledIconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onInterrupt()
+                },
                 enabled = voiceState == VoiceState.SPEAKING,
                 shape = CircleShape,
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = NovaColors.SurfaceRaised,
                     contentColor = NovaColors.TextPrimary
                 )
             ) {
-                Icon(Icons.Rounded.Stop, contentDescription = "Barge-in / Interrupt")
+                Icon(Icons.Rounded.Stop, contentDescription = "Interrupt")
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // Quick text input bar (also works without API key for local testing!)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -268,7 +348,7 @@ fun LiveCallScreen(
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = { Text("Ask Nova in Hindi, Hinglish, or English…", fontSize = 13.sp) },
+                placeholder = { Text("Hindi, Hinglish, ya English mein likho…", fontSize = 13.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(16.dp),
@@ -283,6 +363,7 @@ fun LiveCallScreen(
             FilledIconButton(
                 onClick = {
                     if (draft.isNotBlank()) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSendPrompt(draft)
                         draft = ""
                     }
@@ -294,7 +375,7 @@ fun LiveCallScreen(
                     contentColor = NovaColors.Void
                 )
             ) {
-                Icon(Icons.Rounded.Send, contentDescription = "Send")
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.novaai.assistant.ocr
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -17,6 +18,7 @@ data class OcrResult(
 
 /**
  * Offline on-device OCR supporting both Latin (English) and Devanagari (Hindi) scripts via ML Kit.
+ * Supports both picked image URIs and live screen Bitmaps (from AccessibilityService.takeScreenshot).
  */
 class OcrEngine(private val context: Context) {
     private val latinRecognizer by lazy {
@@ -29,23 +31,36 @@ class OcrEngine(private val context: Context) {
     suspend fun recognizeFromUri(uri: Uri): Result<OcrResult> {
         return try {
             val image = InputImage.fromFilePath(context, uri)
-            val latin = runRecognizer(latinRecognizer, image)
-            val hindi = runRecognizer(devanagariRecognizer, image)
-            val combined = buildString {
-                if (latin.isNotBlank()) {
-                    appendLine("— English / Latin —")
-                    appendLine(latin.trim())
-                }
-                if (hindi.isNotBlank() && hindi.trim() != latin.trim()) {
-                    if (isNotEmpty()) appendLine()
-                    appendLine("— Hindi / Devanagari —")
-                    appendLine(hindi.trim())
-                }
-            }.trim().ifEmpty { "No readable text detected in this image." }
-            Result.success(OcrResult(latin, hindi, combined))
+            Result.success(processImage(image))
         } catch (t: Throwable) {
             Result.failure(t)
         }
+    }
+
+    suspend fun recognizeBitmap(bitmap: Bitmap): Result<OcrResult> {
+        return try {
+            val image = InputImage.fromBitmap(bitmap, 0)
+            Result.success(processImage(image))
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    private suspend fun processImage(image: InputImage): OcrResult {
+        val latin = runRecognizer(latinRecognizer, image)
+        val hindi = runRecognizer(devanagariRecognizer, image)
+        val combined = buildString {
+            if (latin.isNotBlank()) {
+                appendLine("— English / Latin —")
+                appendLine(latin.trim())
+            }
+            if (hindi.isNotBlank() && hindi.trim() != latin.trim()) {
+                if (isNotEmpty()) appendLine()
+                appendLine("— Hindi / Devanagari —")
+                appendLine(hindi.trim())
+            }
+        }.trim().ifEmpty { "No readable text detected in this image." }
+        return OcrResult(latin, hindi, combined)
     }
 
     private suspend fun runRecognizer(

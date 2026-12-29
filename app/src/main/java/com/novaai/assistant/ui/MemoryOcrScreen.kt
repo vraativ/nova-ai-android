@@ -21,11 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -49,17 +52,28 @@ import kotlinx.coroutines.launch
 fun MemoryOcrScreen(
     companion: CompanionPreset,
     facts: List<MemoryFact>,
+    screenControlSupported: Boolean,
     onSaveFact: (String, String) -> Pair<Boolean, String>,
     onDeleteFact: (Long) -> Unit,
     onRunOcr: suspend (Uri) -> String,
+    onRunLiveScreenOcr: suspend () -> String,
     onAskNovaAboutText: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var keyInput by remember { mutableStateOf("") }
     var valueInput by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf("") }
     var ocrText by remember { mutableStateOf("") }
     var ocrLoading by remember { mutableStateOf(false) }
+
+    val filteredFacts = remember(facts, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) facts
+        else facts.filter {
+            it.key.contains(q, ignoreCase = true) || it.value.contains(q, ignoreCase = true)
+        }
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -108,31 +122,51 @@ fun MemoryOcrScreen(
                 color = NovaColors.Surface,
                 border = BorderStroke(1.dp, NovaColors.SurfaceStroke)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "On-Device OCR (Hindi + English)",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = NovaColors.TextPrimary
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { imagePicker.launch("image/*") },
-                        enabled = !ocrLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = companion.accentColor,
-                            contentColor = NovaColors.Void
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.DocumentScanner, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (ocrLoading) "Scanning…" else "Pick Image / Screenshot")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { imagePicker.launch("image/*") },
+                            enabled = !ocrLoading,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = companion.accentColor,
+                                contentColor = NovaColors.Void
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.DocumentScanner, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pick Image", fontSize = 12.sp)
+                        }
+                        if (screenControlSupported) {
+                            OutlinedButton(
+                                onClick = {
+                                    ocrLoading = true
+                                    ocrText = "Capturing screen & scanning offline…"
+                                    scope.launch {
+                                        ocrText = onRunLiveScreenOcr()
+                                        ocrLoading = false
+                                    }
+                                },
+                                enabled = !ocrLoading,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, NovaColors.Emerald),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Screenshot, contentDescription = null, tint = NovaColors.Emerald)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Scan Screen", fontSize = 12.sp, color = NovaColors.Emerald)
+                            }
+                        }
                     }
                     if (ocrText.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
                         Text(text = ocrText, fontSize = 13.sp, color = NovaColors.TextPrimary)
-                        Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = { onAskNovaAboutText("Explain this text:\n$ocrText") },
                             colors = ButtonDefaults.buttonColors(containerColor = NovaColors.SurfaceRaised),
@@ -216,17 +250,33 @@ fun MemoryOcrScreen(
             }
         }
 
-        // Saved Facts List
+        // Search Memory
         item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search saved memories…", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = companion.accentColor,
+                    unfocusedBorderColor = NovaColors.SurfaceStroke,
+                    focusedTextColor = NovaColors.TextPrimary,
+                    unfocusedTextColor = NovaColors.TextPrimary
+                )
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Saved Facts (${facts.size})",
+                text = "Saved Facts (${filteredFacts.size})",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = NovaColors.TextSecondary
             )
         }
 
-        items(facts, key = { it.id }) { fact ->
+        items(filteredFacts, key = { it.id }) { fact ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
