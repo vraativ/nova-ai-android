@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">Nova AI Screen Control</string>
+    <string name="accessibility_service_description">Allows Nova AI to read visible controls and tap/scroll when you give voice commands. Sensitive actions like Send, Pay, and Delete always ask for your confirmation.</string>
+</resources>

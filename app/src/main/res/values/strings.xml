@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_channel_overlay">Nova AI Companion</string>
+    <string name="notification_overlay_title">Nova AI Companion Active</string>
+    <string name="notification_overlay_text">Tap the floating orb anytime to talk or control your screen.</string>
+</resources>
